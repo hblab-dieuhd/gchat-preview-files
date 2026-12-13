@@ -11,6 +11,7 @@ import {
 import { openPreview } from './preview-modal.ts'
 import { requestFromBackground } from './background-request.ts'
 import { fetchAttachmentText } from '../shared/fetch-attachment.ts'
+import { isChatViewerThumbUrl } from '../shared/attachment-url.ts'
 import type { FetchAttachmentRequest, FetchAttachmentResponse } from '../shared/protocol.ts'
 import { DEFAULT_SETTINGS, isKindEnabled, loadSettings, type Settings } from '../shared/settings.ts'
 
@@ -252,7 +253,9 @@ async function requestAttachment(url: string): Promise<FetchAttachmentResponse> 
   if (viaWorker.ok) return viaWorker
   failures.push(`In the background — ${viaWorker.error}`)
 
-  if (isSameOrigin(url)) {
+  // Drive's viewer answers Chat's origin with CORS headers, which is how Chat's
+  // own viewer reads it, so the page can fetch that path too.
+  if (isSameOrigin(url) || isChatViewerThumbUrl(url)) {
     const direct = await fetchAttachmentText(url, settings.maxBytes)
     if (direct.ok) return direct
     failures.push(`In the page — ${direct.error}`)

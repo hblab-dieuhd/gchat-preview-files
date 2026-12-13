@@ -43,6 +43,36 @@ export function isAttachmentEndpoint(rawUrl: string): boolean {
 }
 
 /**
+ * The thumbnail Chat shows on a chip that opens in Drive's viewer.
+ *
+ * Since Chat's December 2026 release, `.html` and `.md` attachments (among
+ * others) render as such a chip, and the card no longer carries the
+ * `get_attachment_url` endpoint anywhere in the DOM. Chat resolves the endpoint
+ * in JavaScript and sets the `<img>` to the Drive URL it got back. That URL's
+ * `ds` is therefore the only handle on the file left in the page.
+ *
+ * `ck=dynamite` is Chat's client key. Requiring it keeps a Drive thumbnail that
+ * somebody pasted, or Drive's own, from being mistaken for a Chat attachment.
+ */
+const CHAT_VIEWER_THUMB = /^https:\/\/drive\.google\.com\/viewer\/thumb\?(?=(?:[^#]*&)?ds=[^&#]+)(?=(?:[^#]*&)?ck=dynamite(?:[&#]|$))/
+
+export function isChatViewerThumbUrl(rawUrl: string): boolean {
+  return CHAT_VIEWER_THUMB.test(rawUrl)
+}
+
+/**
+ * The first step of Drive's viewer for the same file: `viewer/upload` with the
+ * thumbnail's own parameters, minus the size. It answers with the relative URLs
+ * of the file's metadata and text pages.
+ *
+ * String surgery, like everything here: `ds` is opaque and must reach Drive
+ * byte for byte.
+ */
+export function viewerUploadUrl(thumbUrl: string): string {
+  return dropParam(thumbUrl.replace('/viewer/thumb?', '/viewer/upload?'), 'w')
+}
+
+/**
  * The preferred download URL. Kept as a named export because it is the one the
  * detector reports and the tests pin.
  */

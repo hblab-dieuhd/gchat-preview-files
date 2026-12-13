@@ -35,6 +35,14 @@ Store rejects a re-upload of a version number it has already seen.
 
 Paste into the version's *What's new* field in the dashboard.
 
+### 1.4.1
+
+```text
+Fixes the Preview button missing from .html and .md attachments in Google Chat.
+A Chat update in December 2026 changed how those attachments are shown; they now
+get the button again, and it sits next to the file name.
+```
+
 ### 1.4.0
 
 If 1.3.0 was never uploaded, paste its notes below this too: this build includes it.

@@ -1,5 +1,11 @@
 import { MAX_ATTACHMENT_BYTES, type FetchAttachmentResponse } from './protocol.ts'
-import { describeCandidate, downloadUrlCandidates, isDriveDownloadUrl } from './attachment-url.ts'
+import {
+  describeCandidate,
+  downloadUrlCandidates,
+  isChatViewerThumbUrl,
+  isDriveDownloadUrl,
+  viewerUploadUrl,
+} from './attachment-url.ts'
 
 /**
  * Downloads an attachment's bytes, trying each candidate URL until one works.
@@ -16,6 +22,8 @@ export async function fetchAttachmentText(
   if (!isHttps(rawUrl)) {
     return { ok: false, error: 'Only https attachment URLs can be previewed.' }
   }
+
+  if (isChatViewerThumbUrl(rawUrl)) return fetchViaDriveViewer(rawUrl, maxBytes)
 
   const attempts: string[] = []
 
@@ -77,6 +85,95 @@ export async function fetchAttachmentText(
     ok: false,
     error: `Could not download the attachment. Tried — ${attempts.join('; ')}.`,
   }
+}
+
+const VIEWER_BASE = 'https://drive.google.com/viewer/'
+
+/**
+ * A ceiling on text pages, so a malformed `pages` count cannot turn one preview
+ * into thousands of requests. The size cap normally stops long before this.
+ */
+const MAX_VIEWER_PAGES = 200
+
+/**
+ * Reads a Chat attachment through Drive's viewer, the way Chat's own viewer does
+ * when the chip is clicked: `upload?ds=…` names the `meta` and `text` URLs, `meta`
+ * says how many pages there are, and each text page is
+ * `{"mimetype": "…", "data": "…"}`.
+ *
+ * Confirmed byte for byte against `samples/` on 2026-12-13: `data` is the file's
+ * source, not a rendering of it. That is what makes this safe to use for `html`,
+ * which renders whatever it is given.
+ *
+ * Every step must parse as Drive's `)]}'`-prefixed JSON with the expected fields.
+ * That is the guard here, in place of the `Content-Disposition` check on Drive
+ * downloads: a sign-in page or an error page is HTML and fails to parse, so it
+ * is reported rather than rendered as the file.
+ */
+async function fetchViaDriveViewer(thumbUrl: string, maxBytes: number): Promise<FetchAttachmentResponse> {
+  try {
+    const upload = await viewerJson(viewerUploadUrl(thumbUrl), 'upload')
+    const metaUrl = viewerUrl(upload.meta, 'upload')
+    const pageUrl = viewerUrl(upload.page, 'upload')
+
+    const meta = await viewerJson(metaUrl, 'meta')
+    const pages = meta.pages
+    if (typeof pages !== 'number' || !Number.isInteger(pages) || pages < 1 || pages > MAX_VIEWER_PAGES) {
+      throw new Error('meta: unexpected page count')
+    }
+
+    const encoder = new TextEncoder()
+    let text = ''
+    let byteLength = 0
+    let contentType = 'text/plain'
+
+    for (let page = 0; page < pages; page += 1) {
+      const body = await viewerJson(`${pageUrl}${pageUrl.includes('?') ? '&' : '?'}page=${page}`, 'text')
+      if (typeof body.data !== 'string') throw new Error('text: no file content in the answer')
+      if (typeof body.mimetype === 'string') contentType = body.mimetype
+
+      byteLength += encoder.encode(body.data).byteLength
+      if (byteLength > maxBytes) return { ok: false, error: sizeError(byteLength, maxBytes) }
+      text += body.data
+    }
+
+    return { ok: true, text, contentType, byteLength }
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error)
+    return { ok: false, error: `Could not read the attachment through Drive's viewer — ${reason}.` }
+  }
+}
+
+/** One viewer step as JSON. Errors name the step, never the URL: `ds` is a credential. */
+async function viewerJson(url: string, step: string): Promise<Record<string, unknown>> {
+  const response = await fetch(url, { credentials: 'include', redirect: 'follow' })
+  if (!response.ok) {
+    // 415 is how the viewer refuses a type it does not show, e.g. `.mmd`.
+    throw new Error(`${step}: HTTP ${response.status}`)
+  }
+
+  const body = await response.text()
+  try {
+    const parsed: unknown = JSON.parse(body.replace(/^\)\]\}'\s*/, ''))
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed as Record<string, unknown>
+  } catch {
+    // Fall through to the error below.
+  }
+  throw new Error(`${step}: Drive answered with a page, not the file — usually a sign-in or permission problem`)
+}
+
+/**
+ * Resolves a relative URL from the `upload` answer, and refuses anything that
+ * leaves Drive's viewer. Credentials go with these requests, so where they go is
+ * not left to the answer.
+ */
+function viewerUrl(relative: unknown, step: string): string {
+  if (typeof relative !== 'string') throw new Error(`${step}: unexpected answer`)
+  const resolved = new URL(relative, VIEWER_BASE)
+  if (resolved.origin !== 'https://drive.google.com' || !resolved.pathname.startsWith('/viewer/')) {
+    throw new Error(`${step}: unexpected answer`)
+  }
+  return resolved.toString()
 }
 
 /** " (redirected to host)" when the response came from somewhere else. */
