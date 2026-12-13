@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "File Preview for Google Chat & Drive",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Preview .html, .md, .json and diagram files inside Google Chat, and .html and diagram files in Google Drive. No download needed.",
   "minimum_chrome_version": "120",
   "icons": {

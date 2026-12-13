@@ -17,12 +17,18 @@
  *               &sz=w512">
  *   </div>
  *
+ * Since Chat's December 2026 release, `.html` and `.md` attachments render
+ * differently: a chip that opens in Drive's viewer, whose `<img>` points at
+ * `https://drive.google.com/viewer/thumb?ds=…&ck=dynamite…` and which carries no
+ * endpoint URL at all. `.json` and `.mmd` cards still carry a download `<a>`.
+ * Both shapes are detected; see `isChatViewerThumbUrl`.
+ *
  * THIS IS THE FILE TO TUNE when detection breaks. Everything version-fragile is
  * confined to the tables below, plus `src/shared/attachment-url.ts` for the URL
  * rewriting.
  */
 
-import { isAttachmentEndpoint, toDownloadUrl } from '../shared/attachment-url.ts'
+import { isAttachmentEndpoint, isChatViewerThumbUrl, toDownloadUrl } from '../shared/attachment-url.ts'
 import type { AttachmentKind } from '../shared/protocol.ts'
 
 /**
@@ -142,6 +148,11 @@ export function findHtmlAttachments(root: ParentNode = document): HtmlAttachment
     const attachment = describeAttachment(rawUrl, [...ownLabels, ...ancestorLabels(element)])
     if (!attachment) continue
 
+    // A chip can carry both a viewer thumbnail and a download link. The link wins:
+    // it is the proven path, and it reaches `.mmd`, which the viewer refuses. Left
+    // unmarked so a later scan looks again.
+    if (isImage && isChatViewerThumbUrl(rawUrl) && cardHasEndpointLink(element)) continue
+
     element.setAttribute(PROCESSED_ATTR, '1')
 
     const token = readParam(rawUrl, 'attachment_token')
@@ -152,13 +163,57 @@ export function findHtmlAttachments(root: ParentNode = document): HtmlAttachment
 
     found.push({
       // The thumbnail's wrapper is the smallest sane anchor point; inserting
-      // inside the <img>'s own box is not possible.
-      mountAfter: isImage ? (element.parentElement ?? element) : element,
+      // inside the <img>'s own box is not possible. A viewer chip is the
+      // exception: it has a fixed height inside clipping wrappers, so a button
+      // after the thumbnail pushes the chip's name row out of view, and one after
+      // the chip is cut off. It goes beside the name instead, as on `.json` cards.
+      mountAfter: isImage
+        ? ((isChatViewerThumbUrl(rawUrl) ? chipNameLabel(element, attachment.fileName) : null) ??
+          element.parentElement ??
+          element)
+        : element,
       ...attachment,
     })
   }
 
   return found
+}
+
+/**
+ * Whether the card holding this viewer thumbnail also has a `get_attachment_url`
+ * link. Climbs no further than the labels do, and stops before an ancestor that
+ * holds a second thumbnail, so a neighbouring card's link is never counted.
+ */
+function cardHasEndpointLink(thumbnail: Element): boolean {
+  let node = thumbnail.parentElement
+
+  for (let depth = 0; depth < ANCESTOR_LABEL_DEPTH && node; depth += 1) {
+    if (node.querySelectorAll('img[src^="https://drive.google.com/viewer/thumb?"]').length > 1) return false
+    for (const link of node.querySelectorAll<HTMLAnchorElement>('a[href]')) {
+      if (isAttachmentEndpoint(link.href)) return true
+    }
+    node = node.parentElement
+  }
+
+  return false
+}
+
+/**
+ * The element in a viewer chip that shows the file name, found by its text and
+ * not by a class. The chip is the nearest `role=button` above the thumbnail.
+ */
+function chipNameLabel(thumbnail: Element, fileName: string): Element | null {
+  let chip = thumbnail.parentElement
+  for (let depth = 0; depth < ANCESTOR_LABEL_DEPTH && chip; depth += 1) {
+    if (chip.getAttribute('role') === 'button') break
+    chip = chip.parentElement
+  }
+  if (!chip || chip.getAttribute('role') !== 'button') return null
+
+  for (const element of chip.querySelectorAll('span, div')) {
+    if (element.childElementCount === 0 && element.textContent?.trim() === fileName) return element
+  }
+  return null
 }
 
 /** `title` and `aria-label` from a few levels up. See ANCESTOR_LABEL_DEPTH. */
@@ -195,6 +250,15 @@ export function describeAttachment(
       downloadUrl: toDownloadUrl(rawUrl),
       kind,
     }
+  }
+
+  if (isChatViewerThumbUrl(rawUrl)) {
+    // No content_type to fall back on: the chip is identified by its name alone.
+    // The thumbnail URL itself is what the fetcher takes — see
+    // `fetchViaDriveViewer` — because its `ds` is the only handle on the file.
+    const kind = kindFromFileName(labelName)
+    if (!kind) return null
+    return { fileName: labelName ?? DEFAULT_NAMES[kind], downloadUrl: rawUrl, kind }
   }
 
   // Anything that is not the attachment endpoint is a link somebody typed or

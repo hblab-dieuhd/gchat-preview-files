@@ -1,7 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { describeAttachment } from './detector.ts'
-import { describeCandidate, downloadUrlCandidates, toDownloadUrl } from '../shared/attachment-url.ts'
+import {
+  describeCandidate,
+  downloadUrlCandidates,
+  isChatViewerThumbUrl,
+  toDownloadUrl,
+  viewerUploadUrl,
+} from '../shared/attachment-url.ts'
 
 /**
  * Guards the URL rewriting, which is the only part of detection that can be
@@ -224,4 +230,43 @@ test('handles url_type being absent or first in the query', () => {
     'https://chat.google.com/api/get_attachment_url?attachment_token=X&url_type=DOWNLOAD_URL',
   )
   assert.equal(toDownloadUrl('https://x.test/a?sz=w512&url_type=THUMBNAIL_URL'), 'https://x.test/a?url_type=DOWNLOAD_URL')
+})
+
+/**
+ * The Drive-viewer chip Chat has rendered `.html` and `.md` as since December
+ * 2026. Shape captured from live Chat; `ds` shortened, with the characters it
+ * really contains (`-`, `_`, `%3D`).
+ */
+const VIEWER_DS = 'AEYuYPXD7e2G5TNB-mWQVk0X_WhDgv9S8j9szzbAON%3D%3D'
+const VIEWER_THUMB =
+  `https://drive.google.com/viewer/thumb?ds=${VIEWER_DS}&ck=dynamite&dsmi=unknown&authuser=0&w=512&p=proj`
+
+test('detects the Drive-viewer chip by its name, since it carries no content_type', () => {
+  const html = describeAttachment(VIEWER_THUMB, ['sample-cdn.html', 'HTML, sample-cdn.html.'])
+  assert.equal(html?.kind, 'html')
+  assert.equal(html?.fileName, 'sample-cdn.html')
+  assert.equal(html?.downloadUrl, VIEWER_THUMB, 'the thumbnail is the handle the fetcher takes')
+
+  assert.equal(describeAttachment(VIEWER_THUMB, ['sample.md'])?.kind, 'markdown')
+  assert.equal(describeAttachment(VIEWER_THUMB, ['report.pdf']), null)
+  assert.equal(describeAttachment(VIEWER_THUMB, ['notes.txt']), null, 'still no .txt')
+})
+
+test('only a Chat viewer thumbnail counts, not any Drive thumbnail', () => {
+  assert.equal(isChatViewerThumbUrl(VIEWER_THUMB), true)
+  assert.equal(isChatViewerThumbUrl(VIEWER_THUMB.replace('ck=dynamite', 'ck=drive')), false)
+  assert.equal(isChatViewerThumbUrl(VIEWER_THUMB.replace('ck=dynamite', 'ck=dynamitex')), false)
+  assert.equal(isChatViewerThumbUrl(VIEWER_THUMB.replace(`ds=${VIEWER_DS}`, 'ds=')), false)
+  assert.equal(isChatViewerThumbUrl(VIEWER_THUMB.replace('https://drive.google.com', 'https://drive.google.com.evil.test')), false)
+  assert.equal(isChatViewerThumbUrl(VIEWER_THUMB.replace('https:', 'http:')), false)
+  assert.equal(describeAttachment(VIEWER_THUMB.replace('ck=dynamite', 'ck=drive'), ['a.html']), null)
+})
+
+test('turns the thumbnail into the viewer upload URL with ds untouched', () => {
+  const url = viewerUploadUrl(VIEWER_THUMB)
+  assert.ok(url.startsWith('https://drive.google.com/viewer/upload?'))
+  assert.ok(url.includes(`ds=${VIEWER_DS}&`), 'ds must survive byte for byte')
+  assert.doesNotMatch(url, /[?&]w=/, 'thumbnail sizing must not survive')
+  assert.match(url, /[?&]authuser=0(&|$)/, 'the account is carried over')
+  assert.doesNotMatch(url, /[?&]{2}|[?&]$/, 'no dangling separators')
 })
