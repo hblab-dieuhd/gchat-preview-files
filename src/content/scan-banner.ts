@@ -27,6 +27,7 @@ const LEVELS: Record<HtmlFinding, BannerLevel> = {
   embedded: 'caution',
   unchecked: 'caution',
   scripts: 'notice',
+  'script-built': 'notice',
   inputs: 'notice',
   remote: 'notice',
 }
@@ -40,6 +41,7 @@ const ORDER: HtmlFinding[] = [
   'login',
   'embedded',
   'scripts',
+  'script-built',
   'inputs',
   'remote',
 ]
@@ -64,6 +66,8 @@ function sentence(finding: HtmlFinding, scriptsOn: boolean): string {
       return scriptsOn
         ? 'Its scripts are running, cut off from the internet and your Google account.'
         : 'This file contains scripts. They are off.'
+    case 'script-built':
+      return 'This file builds its page with scripts, which are off, so it will look mostly empty until you click Enable scripts.'
     case 'inputs':
       return 'It has input fields. Nothing typed here can leave this preview.'
     case 'remote':
@@ -76,8 +80,16 @@ export function bannerFor(findings: readonly HtmlFinding[], scriptsOn: boolean):
   const worst = present[0]
   if (worst === undefined) return null
 
-  // `obfuscated` says everything the plain script line would.
-  const lines = present.filter((f) => !(f === 'scripts' && present.includes('obfuscated')))
+  const lines = present.filter((f) => {
+    // `obfuscated` says everything the plain script line would, and a disguised
+    // script must never get the line that ends in "click Enable scripts".
+    if (present.includes('obfuscated')) return f !== 'scripts' && f !== 'script-built'
+    // `script-built` replaces the plain line while scripts are off. Once they are
+    // on, the page has been built and the plain "running" line is the true one.
+    if (f === 'script-built') return !scriptsOn
+    if (f === 'scripts' && present.includes('script-built')) return scriptsOn
+    return true
+  })
 
   return {
     level: LEVELS[worst],

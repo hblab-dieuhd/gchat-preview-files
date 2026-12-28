@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "File Preview for Google Chat & Drive",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "Preview .html, .md, .json and diagram files inside Google Chat, and .html and diagram files in Google Drive. No download needed.",
   "minimum_chrome_version": "120",
   "icons": {
@@ -51,7 +51,7 @@
     ]
   },
   "content_security_policy": {
-    "sandbox": "sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; frame-src 'self' data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'"
+    "sandbox": "sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; frame-src 'self' data: blob:; connect-src 'none'; form-action 'none'; base-uri about:; object-src 'none'"
   },
   "web_accessible_resources": [
     {

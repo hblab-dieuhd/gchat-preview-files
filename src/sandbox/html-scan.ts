@@ -77,7 +77,24 @@ export interface HtmlFacts {
   loginHeading: boolean
   embedded: boolean
   remote: boolean
+  /** Characters of script body, not counting event handlers. */
+  scriptChars: number
+  /** Visible text with scripts off: the body without its scripts and styles. */
+  staticText: number
+  /** An image, drawing or embed that shows without scripts. */
+  staticMedia: boolean
 }
+
+/**
+ * When a page is built by its scripts rather than carried by its markup. A
+ * wireframe or prototype that renders every screen from a script shows little
+ * more than a title with scripts off, and read as a broken preview to the person
+ * who reported it. The thresholds are loose on purpose: the cost of a miss is
+ * the old wording, and the cost of a false hit is a note saying the page may
+ * look empty when it does not.
+ */
+const SCRIPT_BUILT_MIN_SCRIPT = 500
+const SCRIPT_BUILT_MAX_TEXT = 200
 
 export function findingsFromFacts(facts: HtmlFacts): HtmlFinding[] {
   const findings: HtmlFinding[] = []
@@ -90,6 +107,17 @@ export function findingsFromFacts(facts: HtmlFacts): HtmlFinding[] {
   else if (facts.loginButton || (facts.loginHeading && facts.textInput)) findings.push('login')
   if (facts.embedded) findings.push('embedded')
   if (facts.scripts) findings.push('scripts')
+  // Never alongside `obfuscated`: this line ends in "until you enable them", and
+  // a disguised script is the one case that must not be nudged on.
+  if (
+    facts.scripts &&
+    !findings.includes('obfuscated') &&
+    facts.scriptChars >= SCRIPT_BUILT_MIN_SCRIPT &&
+    facts.staticText < SCRIPT_BUILT_MAX_TEXT &&
+    !facts.staticMedia
+  ) {
+    findings.push('script-built')
+  }
   if (facts.textInput && !facts.passwordField) findings.push('inputs')
   if (facts.remote) findings.push('remote')
 
@@ -112,6 +140,8 @@ const SUBMIT_INPUTS = new Set(['button', 'submit'])
 const EMBEDS = new Set(['iframe', 'frame', 'object', 'embed'])
 const HEADINGS = new Set(['h1', 'h2', 'h3', 'title', 'label', 'legend'])
 const MEDIA = new Set(['img', 'audio', 'video', 'source', 'track', 'image'])
+/** What shows without scripts and is not text. `<canvas>` is left out: a script draws it. */
+const STATIC_MEDIA = new Set(['img', 'svg', 'video', 'picture', 'iframe', 'object', 'embed'])
 
 const REMOTE_URL = /^\s*(?:https?:)?\/\//i
 const REMOTE_IN_CSS = /(?:url\(\s*|@import\s+)['"]?\s*(?:https?:)?\/\//i
@@ -135,6 +165,9 @@ export function collectFacts(document: Document): HtmlFacts {
     loginHeading: false,
     embedded: false,
     remote: false,
+    scriptChars: 0,
+    staticText: 0,
+    staticMedia: false,
   }
 
   // `querySelectorAll` does not enter a <template>, and `DOMParser` leaves a
@@ -175,6 +208,7 @@ export function collectFacts(document: Document): HtmlFacts {
         if (JS_MIME.test(type)) {
           facts.scripts = true
           facts.code.push(element.textContent ?? '')
+          facts.scriptChars += (element.textContent ?? '').length
           if (REMOTE_URL.test(element.getAttribute('src') ?? '')) facts.remote = true
         }
       } else if (name === 'style') {
@@ -198,6 +232,8 @@ export function collectFacts(document: Document): HtmlFacts {
         if (hasLoginWording(element.textContent ?? '')) facts.loginButton = true
       }
 
+      if (STATIC_MEDIA.has(name)) facts.staticMedia = true
+
       if (MEDIA.has(name)) {
         const url = element.getAttribute('src') ?? element.getAttribute('href') ?? ''
         if (REMOTE_URL.test(url)) facts.remote = true
@@ -205,7 +241,25 @@ export function collectFacts(document: Document): HtmlFacts {
     }
   }
 
+  facts.staticText = staticTextLength(roots)
   return facts
+}
+
+/**
+ * Visible text without scripts, across the document and any declarative shadow
+ * roots. `DOMParser` parses with scripting off, so `<noscript>` content is real
+ * elements here and is counted, as the frame would show it.
+ */
+function staticTextLength(roots: readonly ParentNode[]): number {
+  let length = 0
+  for (const root of roots) {
+    const scope = root instanceof Document ? root.body : root
+    if (!scope) continue
+    const copy = scope.cloneNode(true) as ParentNode
+    for (const hidden of copy.querySelectorAll('script, style, template')) hidden.remove()
+    length += (copy.textContent ?? '').replace(/\s+/g, ' ').trim().length
+  }
+  return length
 }
 
 function readInput(input: Element, facts: HtmlFacts): void {

@@ -9,6 +9,7 @@ import { renderMermaid } from './mermaid.ts'
 import { requestDiagram, handleDiagramResult } from './diagram-relay.ts'
 import { requestAsset, handleAssetResult } from './asset-relay.ts'
 import { scanHtml } from './html-scan.ts'
+import { prepareSrcdoc } from './srcdoc-base.ts'
 
 /**
  * Runs inside the manifest-declared sandboxed page (opaque origin, no `chrome.*`
@@ -116,7 +117,10 @@ function buildFrame(html: string, allowScripts: boolean): HTMLIFrameElement {
   // popups, no modals, and — critically — no same-origin access.
   frame.setAttribute('sandbox', allowScripts ? 'allow-scripts' : '')
   frame.setAttribute('referrerpolicy', 'no-referrer')
-  frame.srcdoc = html
+  // Without its own base, `#id` links resolve against this page and navigate the
+  // frame to a blank sandbox shell; with it, a relative link would crash Chrome
+  // when clicked unless disarmed. See `srcdoc-base.ts`.
+  frame.srcdoc = prepareSrcdoc(html, allowScripts)
 
   return frame
 }

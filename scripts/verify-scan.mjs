@@ -62,6 +62,10 @@ const CASES=[
  ['junk in the tag',"<input type=password <<<>",['password']],
  ['tag never closed, so never rendered','<input type=password <<<',[]],
  ['unclosed','<script>eval(atob(1)',['obfuscated','scripts']],
+ ['script-built page','<!doctype html><nav><b>Module</b></nav><div id=view></div><script>'+'const screens=[];'.repeat(60)+'</script>',['scripts','script-built']],
+ ['script-built, text in noscript','<noscript><p>'+'Static fallback. '.repeat(20)+'</p></noscript><div id=view></div><script>'+'const s=[];'.repeat(80)+'</script>',['scripts']],
+ ['script-built, but shows a picture','<img src="data:image/png;base64,AA"><script>'+'const s=[];'.repeat(80)+'</script>',['scripts']],
+ ['script with real prose','<p>'+'A paragraph of real content. '.repeat(20)+'</p><script>'+'const s=[];'.repeat(80)+'</script>',['scripts']],
  ['sample.html',readFileSync(ROOT+'/samples/sample.html','utf8'),null],
  ['sample-cdn.html',readFileSync(ROOT+'/samples/sample-cdn.html','utf8'),null],
 ]

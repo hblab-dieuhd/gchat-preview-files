@@ -18,6 +18,9 @@ const NOTHING: HtmlFacts = {
   loginHeading: false,
   embedded: false,
   remote: false,
+  scriptChars: 0,
+  staticText: 0,
+  staticMedia: false,
 }
 
 const findings = (facts: Partial<HtmlFacts>) => findingsFromFacts({ ...NOTHING, ...facts })
@@ -109,4 +112,24 @@ test('obfuscation found in any one piece of code is reported', () => {
     'obfuscated',
     'scripts',
   ])
+})
+
+test('a page whose content is all built by its scripts says it will look empty', () => {
+  const built = { scripts: true, scriptChars: 40_000, staticText: 130 }
+  assert.ok(findings(built).includes('script-built'))
+  // Still announced as scripts too: the banner chooses which line to show.
+  assert.ok(findings(built).includes('scripts'))
+})
+
+test('a page that carries its own text, or a picture, is not script-built', () => {
+  assert.ok(!findings({ scripts: true, scriptChars: 40_000, staticText: 2_000 }).includes('script-built'))
+  assert.ok(!findings({ scripts: true, scriptChars: 40_000, staticText: 0, staticMedia: true }).includes('script-built'))
+  // A small handler on a near-empty page is not what builds it.
+  assert.ok(!findings({ scripts: true, scriptChars: 80, staticText: 10 }).includes('script-built'))
+})
+
+test('a disguised script is never called script-built, which would nudge it on', () => {
+  const facts = { scripts: true, code: ['eval(atob("x"))'], scriptChars: 40_000, staticText: 0 }
+  assert.ok(findings(facts).includes('obfuscated'))
+  assert.ok(!findings(facts).includes('script-built'))
 })
