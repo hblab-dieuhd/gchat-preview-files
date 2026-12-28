@@ -204,6 +204,7 @@ export type HtmlFinding =
   | 'embedded'
   | 'unchecked'
   | 'scripts'
+  | 'script-built'
   | 'inputs'
   | 'remote'
 

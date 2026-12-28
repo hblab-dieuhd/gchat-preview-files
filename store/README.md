@@ -35,6 +35,18 @@ Store rejects a re-upload of a version number it has already seen.
 
 Paste into the version's *What's new* field in the dashboard.
 
+### 1.4.2
+
+```text
+Links inside an HTML preview that point to a place in the same page, such as a
+table of contents or the menu of a clickable prototype, now work instead of
+showing a blank page. Links to other files are shown as plain text, since those
+files were not sent.
+
+A page that draws all of its content with scripts now says so, and that it will
+look mostly empty until you click Enable scripts.
+```
+
 ### 1.4.1
 
 ```text

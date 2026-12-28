@@ -51,3 +51,18 @@ test('disguised scripts are not also announced as plain scripts', () => {
 test('an unrecognised code from the message is dropped', () => {
   assert.equal(bannerFor(['<img src=x>' as HtmlFinding], false), null)
 })
+
+test('a script-built page names the fix while scripts are off, and only then', () => {
+  const off = bannerFor(['scripts', 'script-built'], false)?.text ?? ''
+  assert.match(off, /look mostly empty until you click Enable scripts/)
+  assert.doesNotMatch(off, /They are off\./)
+
+  const on = bannerFor(['scripts', 'script-built'], true)?.text ?? ''
+  assert.match(on, /are running/)
+  assert.doesNotMatch(on, /empty/)
+})
+
+test('obfuscation silences the script-built line even if both arrive', () => {
+  const text = bannerFor(['obfuscated', 'scripts', 'script-built'], false)?.text ?? ''
+  assert.doesNotMatch(text, /Enable scripts/)
+})
